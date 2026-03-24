@@ -1,0 +1,330 @@
+﻿@page "/Proyectos/{UsuarioId:int}"
+@using ProyectoGestor_VenturaEspejo_FAFA.Data
+@using ProyectoGestor_VenturaEspejo_FAFA.Models
+@using Microsoft.EntityFrameworkCore
+@using System.Collections.ObjectModel
+@inject IDbContextFactory<ConexionBD> DbFactory
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@rendermode InteractiveServer
+
+<div class="container mt-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2>Panel de Proyectos</h2>
+        @if (usuAdminConectado)
+        {
+            <button class="btn " @onclick='() => Nav.NavigateTo("/listadoUsuAdmin")'>Gestionar Usuarios</button>
+
+        }
+        <button class="btn btn-outline-danger" @onclick='() => Nav.NavigateTo("/")'>Salir</button>
+    </div>
+
+    <div class="row">
+        <div class="col-md-4">
+            <div class="card p-3 shadow-sm border-primary">
+                <h5>Crear Nuevo Proyecto</h5>
+                <hr />
+                <div class="mb-3">
+                    <label class="form-label font-weight-bold">Nombre del Proyecto</label>
+                    <input @bind="nuevoNombre" class="form-control" placeholder="Ej: Rediseño Web" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label font-weight-bold">Descripción (Opcional)</label>
+                    <textarea @bind="nuevaDescripcion" class="form-control" rows="3" placeholder="Detalles del proyecto..."></textarea>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label font-weight-bold">Añadir Colaboradores</label>
+    
+                    @* Buscador *@ @*onkeyup sirve paraque se ejecute un evento cada que el usuario escribe*@
+                    <input @bind="busquedaUsuario" @bind:event="oninput" @onkeyup="FiltrarUsuarios"
+                           class="form-control" placeholder="Buscar por nombre..." />
+    
+                    @* Esta lista se intentara crear cuando se pulse un tecla y se haya encontro que contengas esas letras y se añadan a la lista de filtrados *@
+                    @if (usuariosFiltrados.Count > 0)
+                    {
+                        <ul class="list-group position-absolute shadow-sm" style="z-index:100; width: 300px;">
+                            @foreach (Usuario u in usuariosFiltrados)
+                            {
+                                <li class="list-group-item list-group-item-action" style="cursor:pointer"
+                                    @onclick="() => SeleccionarUsuario(u)">
+
+                                    @u.Nombre (@u.Email)
+
+                                </li>
+                            }
+                        </ul>
+                    }
+
+                    @* Etiquetas que se crean cuando se seleccione usuarios *@
+                    <div class="mt-2">
+                        @foreach (Usuario u in seleccionados)
+                        {
+                            <span class="badge bg-info text-dark me-1 p-2">
+                                @u.Nombre
+                                <span style="cursor:pointer" @onclick="() => seleccionados.Remove(u)">&times;</span>
+                            </span>
+                        }
+                    </div>
+                </div>
+                <button class="btn btn-primary w-100" @onclick="CrearProyecto">
+                    Guardar Proyecto
+                </button>
+                @if (!string.IsNullOrEmpty(mensajeError))
+                {
+                    <div class="alert alert-danger mt-3 py-2 small">
+                        <i class="bi bi-exclamation-triangle-fill"></i> @mensajeError
+                    </div>
+                }
+            </div>
+        </div>
+
+        <div class="col-md-8">
+            <div class="row">
+                @if (listaProyectos.Count == 0)
+                {
+                    <div class="col-12 text-center mt-5">
+                        <p class="text-muted">No hay proyectos para este usuario.</p>
+                    </div>
+                }
+                else
+                {
+                    @foreach (Proyecto p in listaProyectos)
+                    {
+                        <div class="col-md-6 mb-4">
+                            <div class="card h-100 shadow-sm border-0 bg-light">
+                                <button class="btn btn-sm btn-danger position-absolute"
+                                        style="top: 10px; right: 10px; z-index: 10; border-radius: 50%; width: 30px; height: 30px; padding: 0; line-height: 1;"
+                                        @onclick="() => EliminarProyecto(p)">
+                                    &times;
+                                </button>
+                                <div class="card-body">
+                                    <h4 class="card-title text-primary">@p.Nombre</h4>
+                                    <p class="card-text text-secondary">@p.Descripcion</p>
+                                    <p class="small text-muted">ID de Usuario: @UsuarioId</p>
+                                    <button class="btn btn-success w-100" @onclick="() => IrAlTablero(p.Id)">
+                                        Ver Tarjetas
+                                    </button>
+                                    
+                                </div>
+
+                            </div>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    // Capturamos el parametro pasado al navegar hasta esta pagina
+    [Parameter]
+    public int UsuarioId { get; set; }
+
+    // Lista observable para mostrar los proyectos en pantalla, se actualiza automaticamente
+    private ObservableCollection<Proyecto> listaProyectos = new ObservableCollection<Proyecto>();
+
+    private string nuevoNombre = "";
+    private string nuevaDescripcion = "";
+    private string nombreColaborador = "";
+    // Mensaje de error que se muestra cuando haya contenido al capturar excepciones
+    private string mensajeError = null;
+    // Booleano para saber si el Usuario conectado es el admin
+    //INUTIL
+    private bool usuAdminConectado = false;
+    // Variables para el buscador
+    private string busquedaUsuario = "";
+    // Lista con todo lo usuarios de nuestra base de datos
+    private List<Usuario> todosLosUsuarios = new List<Usuario>();
+    // Lista de usuarios filtrado segun lo que vaya escribiendo el usuario en el buscador
+    private List<Usuario> usuariosFiltrados = new List<Usuario>();
+    // Lista de lo usuarios que va a ir selecionandose para compartir un proyecto
+    private List<Usuario> seleccionados = new List<Usuario>();
+
+    #region Inicializacion
+    protected override async Task OnInitializedAsync()
+    {
+        if (UsuarioId < 0)
+        {
+            Nav.NavigateTo("/"); // Redirigir al login si no hay ID
+            return;
+        }
+
+        // Abrimos la conexion
+        using (ConexionBD context = DbFactory.CreateDbContext())
+        {
+            // Sacamos unas lista con todos lo usuarios excepto el actual para el buscador
+            todosLosUsuarios = await context.Usuarios.Where(u => u.Id != UsuarioId).ToListAsync();
+
+            Usuario usuActual = await context.Usuarios.FindAsync(UsuarioId);
+
+            // Comprobamos si el usuario actual es el admin
+            if (usuActual.Nombre == "admin" && usuActual.Email == "admin@venturaespejo.es")
+            {
+                // Si coincide la credenciales con las del admin, estamos conectados con el admin y porlo que ponemos que el usuario admin esta a true
+                usuAdminConectado = true;
+            }
+
+            // Si estamos en modo admin
+            if (usuAdminConectado)
+            {
+                // Sacamos todos los poryectos existentes en la base de datos
+                listaProyectos = new ObservableCollection<Proyecto>(await context.Proyectos.ToListAsync());
+            }
+            else { 
+                // Hacemos un JOIN con la tabla puente(UsuariosProyectos) para buscar los todos lo proyecto asocidos al usuario actual, tanto los que ha creado como los que colabora
+                string consultaSql = @"SELECT Proyectos.* FROM Proyectos 
+                                       INNER JOIN UsuariosProyectos ON Proyectos.Id = UsuariosProyectos.ProyectoId
+                                       WHERE UsuariosProyectos.UsuarioId = {0}";
+
+                // Ejecutamos la consulta SQL, le pasos el id de usuario actual y obtenemos sus proyectos
+                List<Proyecto> datos = await context.Proyectos
+                    .FromSqlRaw(consultaSql, UsuarioId)
+                    .ToListAsync();
+
+                // Si tiene proyecto, lo metemos en nuestra lista observable para mostrarlo en pantalla
+                if (datos != null)
+                {
+                    listaProyectos = new ObservableCollection<Proyecto>(datos);
+                }
+            }
+        }
+    }
+    #endregion
+
+    #region Crear y Eliminar Proyectos
+    private async Task CrearProyecto()
+    {
+        // Iniciamos la conexion SQL
+        using (ConexionBD context = DbFactory.CreateDbContext())
+        {
+            try
+            {
+                // Comprobamos si los campos estan rellenados
+                if (string.IsNullOrWhiteSpace(nuevoNombre) || string.IsNullOrEmpty(nuevaDescripcion))
+                {
+                    throw new Exception("El nombre y la descripción no pueden estar vacíos.");
+                }
+
+                // Recorremos nuestros proyectos para comprobar que no exista otro proyecto con el mismo nombre, si existe lanzamos una excepcion y mostramos un mensaje de error
+                foreach(Proyecto proy in listaProyectos)
+                {
+                    if(proy.Nombre.ToUpper() == nuevoNombre.ToUpper())
+                    {
+                        throw new Exception("Ya existe un proyecto con ese nombre, por favor elige otro.");
+                    }
+                }
+
+                // Creamos el proyecto escrito
+                Proyecto proyectoNuevo = new Proyecto
+                {
+                    Nombre = nuevoNombre,
+                    Descripcion = nuevaDescripcion,
+                    UsuarioId = UsuarioId // Le asignamos el ID del usuario que lo crea para tener esa referencia
+                };
+
+                // Añadimos a nuestra tabla Proyectos el nuevo proyecto
+                context.Proyectos.Add(proyectoNuevo);
+
+                // Guardamos los cambios
+                await context.SaveChangesAsync();
+
+                // Insertamos al creador del proyecto en la tabla puente
+                await context.Database.ExecuteSqlRawAsync("INSERT INTO UsuariosProyectos (UsuarioId, ProyectoId) VALUES ({0}, {1})", UsuarioId, proyectoNuevo.Id);
+
+
+                // Si el proyecto tiene colaboradores seleccionado, lo insertamos en la tabla puente todos lo usuarios con el proyecto nuevo
+                if (seleccionados.Count > 0)
+                {
+                    // Recorremos la lista de usuarios seleccionados 
+                    foreach (Usuario colab in seleccionados)
+                    {
+                        // Y insertamos en nuestra tablas intermedia el id del cliente selecionado mas el id del proyecto nuevo creado
+                        await context.Database.ExecuteSqlRawAsync("INSERT INTO UsuariosProyectos (UsuarioId, ProyectoId) VALUES ({0}, {1})",colab.Id, proyectoNuevo.Id);
+                    }
+
+                }
+
+                // Añadimos a la parte visual tambien el proyecto para que se muestre en el momento
+                listaProyectos.Add(proyectoNuevo);
+
+
+                // Refrescar lista y limpiar
+                nuevoNombre = "";
+                nuevaDescripcion = "";
+                mensajeError = "";
+                seleccionados.Clear();
+
+            }
+            catch (Exception ex)
+            {
+                // Captamos las expciones las mostramos con un mensaje de error
+                mensajeError = "ERROR: " + ex.Message;
+               
+            }
+
+        }
+
+
+    }
+
+    private async void EliminarProyecto(Proyecto p)
+    {
+        // Abrimos la conexion SQL
+        using (ConexionBD context = DbFactory.CreateDbContext())
+        {
+            // Eliminamos de nuestra tabla intermeadia el proyecto ese de todos los usuarios que lo tengan asignado
+            context.Database.ExecuteSqlRaw("DELETE FROM UsuariosProyectos WHERE ProyectoId = {0}", p.Id);
+            // Eliminamos el proyecto
+            context.Proyectos.Remove(p);
+            // Guardamos los cambios
+            context.SaveChanges();
+        }
+        // Tambien lo eliminamos de nuestra lista visual para que desaparezca al momento
+        listaProyectos.Remove(p);
+       
+    }
+    #endregion
+
+    #region Navegacion
+    // Metodo para navegar al tablero pasando el id de usuario y el id del proyecto para mostrar las tarjetas de ese proyecto
+    private void IrAlTablero(int pID)
+    {
+        // Navagemos hacia el tablero de tarjeta de dicho proyecto segun el usuarios que entre
+        Nav.NavigateTo($"/tableroTarjetas/{UsuarioId}/{pID}");
+    }
+    #endregion
+
+    #region Filtros y Seleccion de Usuarios
+    // Evento para filtrar mientras escribes
+    private void FiltrarUsuarios()
+    {
+        // Si el campo de busqueda esta vacio, limpiamos la lista de sugerencias
+        if (!string.IsNullOrWhiteSpace(busquedaUsuario))
+        {
+            usuariosFiltrados = todosLosUsuarios.Where(u => u.Nombre.Contains(busquedaUsuario, StringComparison.OrdinalIgnoreCase) // Busca lo usuarios que contengan dentro de su nombre esas palabras
+                                                   && !seleccionados.Any(s => s.Id == u.Id)) // Y ademas que no esten entre los selecionados
+                                                   .Take(5).ToList(); // Mostramos 5 como máximo
+            
+        }
+        else
+        {
+            usuariosFiltrados.Clear(); // Limpiamos si no hay nada escrito
+        }
+    }
+
+    // Evento que se lanza al hacer click en un usuario de la lista de sugerencias
+    private void SeleccionarUsuario(Usuario u)
+    {
+        // Guardamos en nuestra lista de Usuarios los usuarios selecionados completo
+        seleccionados.Add(u);
+        // Si se Seleciona un usuario, limpiamos el campo de busqueda y la lista de sugerencias para que no moleste
+        busquedaUsuario = "";
+        usuariosFiltrados.Clear();
+    }
+
+    #endregion
+
+
+
+}

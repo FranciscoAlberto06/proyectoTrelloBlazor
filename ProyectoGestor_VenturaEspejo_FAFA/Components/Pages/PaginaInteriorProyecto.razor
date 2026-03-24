@@ -1,0 +1,695 @@
+﻿@page "/tableroTarjetas/{UsuarioId:int}/{ProyectoId:int}"
+@using ProyectoGestor_VenturaEspejo_FAFA.Models
+@using ProyectoGestor_VenturaEspejo_FAFA.Data
+@using Microsoft.EntityFrameworkCore
+@using System.Collections.ObjectModel @*Añade el Observable Collection*@
+@inject IDbContextFactory<ConexionBD> DbFactory
+@inject IJSRuntime JS
+@rendermode InteractiveServer
+
+
+@if (misColumnasInterfaz == null)
+{
+    <p><em>Cargando tablero...</em></p>
+}
+else
+{
+    <div class="board">
+        @* Recoremos las columnas obtenidas segun el proyecto *@
+        @foreach (Columna columna in misColumnasInterfaz)
+        {
+            <div class="column" ondragover="event.preventDefault();" @ondrop="() => FinalizarArrastre(columna.Id)">
+                <div class="column-header">
+                    <h3>@columna.Nombre</h3>
+                    <div class="dropdown-container">
+                        <button class="btn-menu" @onclick="() => ActivarMenuOpcionesColumna(columna.Id)">⋮</button>
+                        @if (idColumnaMenuAbierto == columna.Id)
+                        {
+                            <div class="dropdown-menu">
+                                <button @onclick="() => { EditarColumna(columna); }">Editar</button>
+                                <button class="delete-option" @onclick="() => { EliminarColumna(columna); }">Eliminar</button>
+                            </div>
+                        }
+                    </div>
+                </div>
+                @* Filtramos usando ColumnaId en lugar de Estado *@
+                @foreach (Tarjeta t in misTarjetasInterfaz.Where(tActual => tActual.ColumnaId == columna.Id))
+                {
+                    <div class="card" draggable="true" @ondragstart="() => IniciarArrastre(t)">
+                        <span class="card-title">@t.Titulo</span>
+                        <button class="btn-delete-card" @onclick="() => EliminarTarjeta(t)" title="Eliminar tarea">×</button>
+                    </div>
+                }
+
+                @* Verificamos si esta es la columna a la que le estamos añadiendo la tarjeta *@
+                @if (columnaEnEdicion == columna.Id)
+                {
+                    <div class="add-card-form">
+                        <input @key="@($"input-t-{columna.Id}")"
+                               @bind="nuevoTitulo"
+                               placeholder="Ej: Creacion BD..."
+                               class="form-control"
+                               autofocus />
+                        <div class="actions">
+                            <button class="btn-save" @onclick="() => AgregarNuevaTarjeta(columna.Id)">Añadir</button>
+                            <button class="btn-cancel" @onclick="() => columnaEnEdicion = null">✖</button>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <button class="btn-add" @onclick="() => MostrarFormularioTarjeta(columna.Id)">
+                        + Añadir tarjeta
+                    </button>
+                }
+            </div>
+        }
+
+        <div>
+            <button class="btn btn-secondary mt-3" @onclick="PedirNombreColumna">Agregar Columnas +</button>
+            @if (crearColumna)
+            {
+                <div class="add-column-form">
+                    <input @key="@("input-c-nueva")"
+                           @bind="nuevoNombreColumna"
+                           placeholder="Nombre de la columna..."
+                           class="form-control"
+                           autofocus />                    <div class="actions">
+                        <button class="btn-save" @onclick="AgregarColumna">Añadir</button>
+                        <button class="btn-cancel" @onclick="() => crearColumna = false">✖</button>
+                    </div>
+                </div>
+            }
+        </div>
+
+    </div>
+
+
+}
+@*Si el chat esta cerrado ponemos el emoticono para abrilo y si esta abierto ponemos el emoticono para cerrarlo*@
+<button class="btn-chat-float" @onclick="ActivarChat">
+    @(chatAbierto ? "✖" : "💬")
+</button>
+
+@if (chatAbierto)
+{
+    <div class="chat-container shadow-lg">
+        <div class="chat-header">
+            Chat del Proyecto
+        </div>
+        <div class="chat-messages">
+            @foreach (Chat m in mensajes)
+            {
+                @*Segun si el mensaje pertenece al usuario actual o no, ponemos un formato diferente para diferenciar de los mensajes que son del usuario de lo que no lo son*@
+                <div class="msg @(m.UsuarioId == UsuarioId ? "msg-mio" : "msg-otro")">
+                    <small><b>@m.Usuario.Nombre</b></small>
+                    <small style="font-size: 0.7rem; opacity: 0.8;">@m.Fecha.ToString("HH:mm")</small>
+                    <p>@m.Texto</p>
+                </div>
+            }
+        </div>
+        <div class="chat-input">
+            <input @bind="nuevoMensaje" @onkeyup="CheckEnter" placeholder="Escribe un mensaje..." class="form-control me-1" />
+            <button class="btn btn-primary" @onclick="EnviarMensaje">></button>
+        </div>
+    </div>
+}
+
+
+
+
+@*Toda lo que cree aqui se podra usar en mi zona superior de html*@
+@code {
+
+    #region VARIABLES
+    // Parametros que se pasan por la url, el id del usuario y el id del proyecto
+    [Parameter]
+    public int UsuarioId { get; set; }
+    [Parameter]
+    public int ProyectoId { get; set; }
+
+    // Listas locales para mostrar en la interfaz
+    ObservableCollection<Tarjeta> misTarjetasInterfaz = new();
+    List<Columna> misColumnasInterfaz = new List<Columna>();
+    private List<Chat> mensajes = new();
+
+    private Tarjeta tarjetaSiendoArrastrada;
+    private string nuevoTitulo;             // Variable para captar el nuevo titulo de una tajeta
+    private string nuevoNombreColumna;      // Variable para captar el nuevo titulo de una columna
+    private string nuevoMensaje = "";
+
+    private bool crearColumna = false;      // Variable para controlar la visualización del formulario de nueva columna
+    private bool chatAbierto = false;
+
+    // Variables que activara un deplegable cuando se le inserte dicho id
+    private int? columnaEnEdicion = null;
+    private int? idColumnaMenuAbierto = null;
+    private int? idTarjetaMenuAbierto = null;
+    #endregion
+
+    #region Metodo Inicial
+    // Método que salta cuando se inicia la pagina, encargado de cargar las columnas y tarjetas del proyecto actual para mostrarlas en la interfaz
+    protected override async Task OnInitializedAsync()
+    {
+        // Abrimos la conexión a SQL
+        using (ConexionBD context = DbFactory.CreateDbContext())
+        {
+            // Cargamos columnas Y sus tarjetas
+            misColumnasInterfaz = await context.Columnas
+                .Include(c => c.ListaTarjetas) // Si no se pone el Include, no se cargan las tarjetas relacionadas
+                .Where(c => c.ProyectoId == ProyectoId)
+                .ToListAsync();
+
+            // Cojemos la tarjetas de todas las columnas y las ponemos en una lista
+            misTarjetasInterfaz = new ObservableCollection<Tarjeta>(misColumnasInterfaz.SelectMany(c => c.ListaTarjetas));
+        }
+    }
+    #endregion
+
+    #region Arrastrar y Soltar
+
+        #region Arrastrar
+        // Metodo que se ejecuta al inicar un arraste para conocer la tarjeta que se esta arrastrando
+        private void IniciarArrastre(Tarjeta t)
+        {
+            tarjetaSiendoArrastrada = t;
+        }
+        #endregion
+
+        #region Soltar
+        // En caso de que la tarjeta se suelte en una columna, se cambia su estado al de esa columna
+        private async void FinalizarArrastre(int nuevoColumnaId)
+        {
+            // Verificamos que se haya selecionado alguna tarjeta y que se haya soltado en una columna diferente
+            if (tarjetaSiendoArrastrada != null && tarjetaSiendoArrastrada.ColumnaId != nuevoColumnaId)
+            {
+                // Sacamos el id de la tarjeta que se arrastra
+                int idActual = tarjetaSiendoArrastrada.Id;
+
+                // Abrimos la conexion SQL
+                using (ConexionBD context = DbFactory.CreateDbContext())
+                {
+                    // Sacamos la tarjeta a editar de la base de datos, comprueba si existe por si acaso y si existe, actualizamos su estado
+                    Tarjeta tarjetaEnDb = await context.Tarjetas.FirstOrDefaultAsync(t => t.Id == idActual);
+
+                    if (tarjetaEnDb != null)
+                    {
+                        // Actualizamos la Propiedad ColumnaId de la tarjeta con el nuevo Id de la columna
+                        tarjetaEnDb.ColumnaId = nuevoColumnaId;
+                        // Guardamos los cambios en la base de datos
+                        await context.SaveChangesAsync();
+
+                        // Lo guardamos en nuestra lista local para actualizar los sitio donde van la tarjetas en la interfaz
+                        tarjetaSiendoArrastrada.ColumnaId = nuevoColumnaId;
+                        StateHasChanged();
+                    }
+                }
+                // Resetamos la tarjeta arrastrada para que no se quede guardada y no de problemas al arrastrar otra tarjeta
+                tarjetaSiendoArrastrada = null;
+
+            }
+        }
+        #endregion
+
+    #endregion
+
+    #region METODOS TARJETA (Agregar, Eliminar, Editar, etc)
+
+        #region Agregar
+    // Metodo que se activa cuando pones el nombre de la nueva tarjeta y le das a añadir, se guarda en la base de datos y se actualiza la interfaz
+    private async void AgregarNuevaTarjeta(int columnaId)
+    {
+        // Comprobamos que hay escrito un titulo
+        if (string.IsNullOrWhiteSpace(nuevoTitulo)) return;
+
+        // Creamos el Objeto Tarjeta asignadole le titulo introducido, el id de la columna donde se ha creadro y el id del proyecto actual
+        Tarjeta nuevaTarjeta = new Tarjeta
+        {
+            Titulo = nuevoTitulo,
+            ColumnaId = columnaId, // Enlazamos a la columna mediante su ID
+            ProyectoId = ProyectoId
+        };
+
+        // Abrimos el conexion
+        using (ConexionBD context = DbFactory.CreateDbContext())
+        {
+            // Guardamos la nueva tarjeta en la base de datos
+            context.Tarjetas.Add(nuevaTarjeta);
+            // Guardamos los cambios
+            await context.SaveChangesAsync();
+        }
+
+        // Añadimos la nueva tarjeta a nuestra lista local para actualizar la interfaz
+        misTarjetasInterfaz.Add(nuevaTarjeta);
+
+        columnaEnEdicion = null;
+        nuevoTitulo = "";
+        StateHasChanged();
+    }
+    #endregion
+
+        #region MostrarInput
+    // Funcion que se ejecutar cuando le da a añadir, que moficada la columnas a editar y eso hace que pida el titulo de la nueva tarjeta
+    private void MostrarFormularioTarjeta(int columnaId)
+    {
+        columnaEnEdicion = null;
+        nuevoTitulo = "";
+
+        // Ahora activamos la nueva columna
+        columnaEnEdicion = columnaId;
+
+    }
+    #endregion
+
+        #region EDITAR
+    // Funcion que se ejecutar cuando le da a editar 
+    private void EditarTarjeta(Tarjeta tarjetaEditar)
+    {
+
+    }
+    #endregion
+
+        #region ELIMINAR
+    private async void EliminarTarjeta(Tarjeta tarjeta)
+    {
+        // Invocamos un mensaje de confirmación que no devolvera una respuesta mediante un booleano
+        bool confirmado = await JS.InvokeAsync<bool>("confirm", $"¿Estás seguro de borrar '{tarjeta.Titulo}'? Esto eliminará de forma permanente la tarjeta de dicha columna.");
+
+        // Comprobamos si se ha confirmado la eliminación
+        if (confirmado)
+        {
+            // Comprobamos que exista la tarjeta a borrar
+            if (misTarjetasInterfaz.Contains(tarjeta))
+            {
+                // Abirmos la conexion
+                using (ConexionBD context = DbFactory.CreateDbContext())
+                {
+                    // Quitamos la tarjeta de la Tarjetas
+                    context.Tarjetas.Remove(tarjeta);
+                    // Guardamos los cambios
+                    context.SaveChanges();
+                }
+                //Quitamos la tarjeta de nuestra lista local para actualizar la interfaz
+                misTarjetasInterfaz.Remove(tarjeta);
+                StateHasChanged();
+            }
+        }
+    }
+    #endregion
+
+    #endregion
+    
+    #region METODOS COLUMNA (Agregar, Eliminar, Editar, etc)
+
+        #region Agregar
+
+    // Se ejecuta al añadir una nueva columna, se guarda en la base de datos y se actualiza la interfaz
+    private async void AgregarColumna()
+    {
+
+        // Comprobamos que hay escrito un nombre para la columna
+        if (string.IsNullOrWhiteSpace(nuevoNombreColumna)) return;
+
+        // Creamos la columnas con el nombre introducido y el id del proyecto actual
+        Columna nuevaColumna = new Columna
+        {
+            Nombre = nuevoNombreColumna,
+            ProyectoId = ProyectoId
+        };
+
+        // Abrimos la conexion SQL
+        using (ConexionBD context = DbFactory.CreateDbContext())
+        {
+            // Guardamos la nueva columna en la base de datos
+            context.Columnas.Add(nuevaColumna);
+            // Guardamos los cambios
+            await context.SaveChangesAsync();
+        }
+
+        // Añadimos la nueva columna a nuestra lista local para actualizar la interfaz
+        misColumnasInterfaz.Add(nuevaColumna);
+
+        // Reseteamos las variables para que no se quede el input abierto ni con el nombre escrito
+        crearColumna = false;
+        // Limpiamos el inputs para que no se quede el nombre escrito
+        nuevoNombreColumna = "";
+
+        // Actualizamos la interfaz para que se vea la nueva columna
+        StateHasChanged();
+
+    }
+    #endregion
+
+        #region MostrarInput/Opcions
+    // Metodo que se activa cuando se le de al boton de añadir columna
+    private void PedirNombreColumna()
+    {
+        // Activamos en input que pide el nombre de la colunma
+        crearColumna = true;
+        nuevoTitulo = "";
+    }
+
+        private void ActivarMenuOpcionesColumna(int columnaId)
+    {
+
+        if (idColumnaMenuAbierto == columnaId)
+        {
+            idColumnaMenuAbierto = null; // Cierra el menu si ya está abierto
+        }
+        else
+        {
+            idColumnaMenuAbierto = columnaId; // Abre el menu para la columna seleccionada
+
+        }
+
+
+    }
+
+    #endregion
+
+        #region Editar
+      private void EditarColumna(Columna columnaAEditar)
+    {
+
+    }
+
+    #endregion
+
+        #region Eliminar
+    private async Task EliminarColumna(Columna columna)
+    {
+        try
+        {
+            // Invocamos un mensaje de confirmación que no devolvera una respuesta mediante un booleano
+            bool confirmado = await JS.InvokeAsync<bool>("confirm", $"¿Estás seguro de borrar '{columna.Nombre}'? Esto eliminará todas sus tarjetas de dicha columna.");
+
+            // Si aceptamos el mensaje de confirmación, procedemos a eliminar la columna y sus tarjetas relacionadas
+            if (confirmado)
+            {
+                using (ConexionBD context = DbFactory.CreateDbContext())
+                {
+                    // Buscamos la columna cojiendo ademas sus tarjetas relacionadas para poder borrarla
+                    Columna columnaEnDb = await context.Columnas
+                        .Include(c => c.ListaTarjetas)
+                        .FirstOrDefaultAsync(c => c.Id == columna.Id);
+
+                    if (columnaEnDb != null)
+                    {
+                        // Borrramos la columna dicha
+                        context.Columnas.Remove(columnaEnDb);
+                        // Guardamos los cambios
+                        await context.SaveChangesAsync();
+
+                        // Actualizamos la interfaz local
+                        //PUTO
+                        misColumnasInterfaz.Remove(columna);
+
+                        // Limpiamos las tarjetas de la lista visual que pertenecían a esa columna
+                        List<Tarjeta> tarjetasRelacionadas = misTarjetasInterfaz.Where(t => t.ColumnaId == columna.Id).ToList();
+                        foreach (Tarjeta t in tarjetasRelacionadas)
+                        {
+                            misTarjetasInterfaz.Remove(t);
+                        }
+
+                        // Actualizamos la interfaz
+                        StateHasChanged();
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+
+            Console.WriteLine($"Error al intentar eliminar: {ex.Message}");
+        }
+    }
+    #endregion
+    
+
+    #endregion
+
+    #region METODOS CHAT
+    private async Task ActivarChat()
+    {
+        // Si esta cerrado lo abrimos
+        if (!chatAbierto)
+        {
+            chatAbierto = true;
+        }
+        else // Si esta abierto lo cerramos
+        {
+            chatAbierto = false;
+        }
+
+        //Si esta abierto lo cargamos
+        if (chatAbierto)
+        {
+            await CargarMensajes();
+        }
+    }
+
+    // Metodo que carga los mensaje que hay en ese proyecto
+    private async Task CargarMensajes()
+    {
+        // Abrimos la conexion
+        using (ConexionBD context = DbFactory.CreateDbContext())
+        {
+            // 
+            mensajes = await context.Chats
+                .Include(m => m.Usuario)
+                .Where(m => m.ProyectoId == ProyectoId) // Filtro por proyecto actual
+                .OrderBy(m => m.Fecha)
+                .ToListAsync();
+        }
+        StateHasChanged();
+    }
+
+    // Metodo que se ejecuta al darle al boton de enviar o al enter
+    private async void EnviarMensaje()
+    {
+        // Comprobamos is hay algo escrito, sino lo hay nos salimos
+        if (string.IsNullOrWhiteSpace(nuevoMensaje)) return;
+
+        // Asignamos el mensaje con su nombre, fecha de hoy y su identifiacion con id de proyecto y usuario
+        Chat msg = new Chat
+        {
+            Texto = nuevoMensaje,
+            ProyectoId = ProyectoId,
+            UsuarioId = UsuarioId,
+            Fecha = DateTime.Now
+        };
+
+        using (ConexionBD context = DbFactory.CreateDbContext())
+        {
+            context.Chats.Add(msg);
+            await context.SaveChangesAsync();
+        }
+
+        nuevoMensaje = "";
+        await CargarMensajes(); // Refresca la lista
+    }
+
+    // Metodo que se ejecuta al pusar un tecla
+    private async void CheckEnter(KeyboardEventArgs e)
+    {
+        // Si pulsamos la tecla enter, no ejecuta el metodo que envia el mensaje
+        if (e.Key == "Enter") EnviarMensaje();
+    }
+    #endregion
+
+}
+
+<style>
+
+
+    .board {
+        display: flex;
+        flex-direction: row;
+        gap: 20px;
+        padding: 20px;
+        min-height: 100vh;
+    }
+
+    .column {
+        background: white;
+        border-radius: 8px;
+        width: 100%;
+        max-width: 400px;
+        padding: 15px;
+        box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        overflow: visible;
+    }
+
+    .card {
+        background: white;
+        padding: 10px 15px;
+        margin: 8px 0;
+        border-radius: 5px;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.12);
+        border-left: 5px solid #0079bf;
+        cursor: grab;
+        display: flex;
+        flex-direction: row;
+        justify-content: space-between;
+        align-items: center;
+    }
+
+    .btn-delete-card {
+        background: none;
+        border: none;
+        color: #999;
+        font-size: 14px;
+        cursor: pointer;
+        padding: 0;
+        margin: 0;
+        width: 20px;
+        height: 20px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+
+    .btn-delete-card:hover {
+        color: red;
+        background-color: lightcoral; /* Un fondito rojo claro al pasar el ratón */
+        }
+
+    .column-header {
+        display: flex;
+        justify-content: space-between; /* Separa el título y el botón a los extremos */
+        align-items: center; /* Los centra verticalmente */
+        margin-bottom: 15px;
+        padding-bottom: 10px;
+        border-bottom: 2px solid #f4f5f7; /* Una pequeña línea separadora opcional */
+    }
+
+    .column-header h3 {
+            margin: 0;
+            font-size: 1.1rem;
+            color: #333;
+        }
+
+    .btn-delete-column {
+        background: none;
+        border: none;
+        color: #999;
+        font-size: 16px;
+        cursor: pointer;
+        padding: 5px;
+        border-radius: 4px;
+        transition: all 0.2s ease;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+        
+    .btn-delete-column:hover {
+        background-color: lightcoral;
+        color: red;
+    }
+    /* Contenedor relativo para que el menú sepa de dónde "colgar" */
+    .dropdown-container {
+        position: relative;
+    }
+
+    /* Estilo del botón de los 3 puntos */
+    .btn-menu {
+        background: none;
+        border: none;
+        font-size: 1.5rem;
+        line-height: 1;
+        color: #5e6c84;
+        cursor: pointer;
+        padding: 0 8px;
+        border-radius: 3px;
+    }
+
+    .btn-menu:hover {
+        background-color: rgba(9, 30, 66, 0.08);
+    }
+
+    /* El menú flotante */
+    .dropdown-menu {
+        position: absolute;
+        top: 100%; /* Justo debajo del botón */
+        right: 0;
+        background-color: white;
+        border-radius: 3px;
+        box-shadow: 0 8px 16px -4px rgba(9, 30, 66, 0.25), 0 0 0 1px rgba(9, 30, 66, 0.08);
+        width: 160px;
+        z-index: 1000; /* Asegura que esté por encima de las tarjetas */
+        display: flex;
+        flex-direction: column;
+        padding: 8px 0;
+    }
+
+
+        /* Botones dentro del menú */
+    .dropdown-menu button {
+        background: none;
+        border: none;
+        padding: 10px 15px;
+        text-align: left;
+        width: 100%;
+        cursor: pointer;
+        font-size: 14px;
+        color: #172b4d;
+        }
+
+    .dropdown-menu button:hover {
+        background-color: #f4f5f7;
+    }
+
+    .dropdown-menu button.delete-option {
+        color: #b04632; /* Rojo suave para borrar */
+            }
+
+    .dropdown-menu button.delete-option:hover {
+        background-color: #fbefed;
+        color: #b04632;
+    }
+
+    .btn-chat-float {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    width: 60px;
+    height: 60px;
+    border-radius: 50%;
+    background: #0079bf;
+    color: white;
+    font-size: 24px;
+    border: none;
+    z-index: 2000;
+}
+
+.chat-container {
+    position: fixed;
+    bottom: 90px;
+    right: 20px;
+    width: 300px;
+    height: 400px;
+    background: white;
+    border-radius: 10px;
+    display: flex;
+    flex-direction: column;
+    z-index: 1999;
+}
+
+.chat-messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 10px;
+    background: #f4f5f7;
+}
+
+.msg { margin-bottom: 10px; padding: 5px 10px; border-radius: 8px; max-width: 80%; }
+.msg-mio { background: #0079bf; color: white; margin-left: auto; }
+.msg-otro { background: #ebecf0; color: #333; }
+
+.chat-input { display: flex; padding: 10px; border-top: 1px solid #ddd; }
+.chat-input input { flex: 1; border: 1px solid #ccc; border-radius: 4px; padding: 5px; }
+
+</style>

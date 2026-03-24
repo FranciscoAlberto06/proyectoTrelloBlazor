@@ -1,0 +1,26 @@
+﻿@page "/"
+@using ProyectoGestor_VenturaEspejo_FAFA.Data
+@using ProyectoGestor_VenturaEspejo_FAFA.Models
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<ConexionBD> DbFactory
+@inject NavigationManager Nav
+@rendermode InteractiveServer
+
+<div class="container mt-5">
+    <div class="card p-4 mx-auto" style="max-width: 400px;">
+        <h3>Iniciar Sesión</h3>
+        
+        <input @bind="email" class="form-control mb-2" placeholder="Correo electrónico" />
+        <input @bind="password" type="password" class="form-control mb-2" placeholder="Contraseña" />
+        
+        <button class="btn btn-primary w-100 mb-2" @onclick="ValidarUsuario">Entrar</button>
+        <button class="btn btn-primary w-100 mb-2" @onclick="NavRegistrar">Resgistrarse</button>
+
+        @if (mensajeError != "")
+        {
+            <div class="alert alert-danger mt-3">@mensajeError</div>
+        }
+    </div>
+</div>
+
+

@@ -1,0 +1,97 @@
+﻿@page "/Registro"
+@using ProyectoGestor_VenturaEspejo_FAFA.Data
+@using ProyectoGestor_VenturaEspejo_FAFA.Models
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<ConexionBD> DbFactory
+@inject NavigationManager Nav
+@rendermode InteractiveServer
+
+<div class="container mt-5 d-flex justify-content-center">
+    <div class="card shadow-lg p-4" style="width: 450px; border-radius: 15px;">
+        <div class="text-center mb-4">
+            <h2 class="fw-bold text-primary">Crear Cuenta</h2>
+            <p class="text-muted">Únete a tu gestor de proyectos</p>
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label fw-bold">Nombre Completo</label>
+            <input @bind="nuevoUsuario.Nombre" class="form-control form-control-lg" placeholder="Tu nombre" />
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label fw-bold">Correo Electrónico</label>
+            <input @bind="nuevoUsuario.Email" class="form-control form-control-lg" type="email" placeholder="email@ejemplo.com" />
+        </div>
+
+        <div class="mb-4">
+            <label class="form-label fw-bold">Contraseña</label>
+            <input @bind="nuevoUsuario.Password" class="form-control form-control-lg" type="password" placeholder="••••••••" />
+        </div>
+
+        <button class="btn btn-primary btn-lg w-100 mb-3" @onclick="RegistrarUsuario">Registrarse ahora</button>
+        
+        <button class="btn btn-outline-secondary w-100" @onclick='() => Nav.NavigateTo("/")'>¿Ya tienes cuenta? Inicia sesión</button>
+
+        @if (!string.IsNullOrEmpty(mensaje))
+        {
+            <div class="alert @claseAlerta mt-4 shadow-sm text-center">
+                @mensaje
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    // Creamos una instancia vacía del modelo Usuario
+    private Usuario nuevoUsuario = new Usuario();
+    private string mensaje = "";
+    private string claseAlerta = "alert-danger";
+
+    private async Task RegistrarUsuario()
+    {
+        try
+        {
+            // Validacion de que todos los campos esten rellenos en caso de que no, lanzamos un mensaje de error
+            if (string.IsNullOrWhiteSpace(nuevoUsuario.Nombre) ||
+                string.IsNullOrWhiteSpace(nuevoUsuario.Email) ||
+                string.IsNullOrWhiteSpace(nuevoUsuario.Password))
+            {
+
+                throw new Exception("Este correo ya está registrado");
+            }
+
+      
+            // Abrimos la conexion a SQL Server
+            using (ConexionBD context = DbFactory.CreateDbContext())
+            {
+                // Comprobar si el correo ya está en la base de datos 
+                bool existe = await context.Usuarios.AnyAsync(u => u.Email == nuevoUsuario.Email);
+                
+                // Si existe lanzamos un mensaje de error
+                if (existe)
+                {                    
+                    throw new Exception("Este correo ya está registrado");
+                }
+
+                // Guardar el nuevo usuario en SQL Server
+                context.Usuarios.Add(nuevoUsuario);
+                // Guardamos los cambios en la base de datos
+                await context.SaveChangesAsync();
+
+                // Mensaje de estado
+                mensaje = "¡Registro completado!";
+                claseAlerta = "alert-success";
+
+                // Nos aseguramos de guardar los cambios antes de actualizar la interfaz
+                StateHasChanged();
+
+
+            }
+        }
+        catch (Exception ex)
+        {
+            mensaje = "ERROR: " + ex.Message;
+            claseAlerta = "alert-danger";
+        }
+    }
+}

@@ -1,0 +1,42 @@
+﻿<div class="top-row navbar navbar-dark shadow-sm" style="background-color: #01579b; border-bottom: 1px solid rgba(255,255,255,0.1); padding-left: 0 !important;">
+    <div class="container-fluid d-flex justify-content-center">
+        @* Centrado horizontal *@
+        <a class="navbar-brand d-flex align-items-center mx-0" href="" style="font-size: 1.1rem;">
+            @* Icono opcional para dar equilibrio *@
+            <i class="bi bi-v-circle-fill me-2" style="color: #81d4fa;"></i>
+            
+            @* Texto en cursiva y con espaciado elegante *@
+            <span class="fst-italic" style="font-weight: 700; letter-spacing: 0.5px;">
+                VENTURA <span style="font-weight: 300; color: #81d4fa;">ESPEJO S.L.</span>
+            </span>
+        </a>
+    </div>
+</div>
+
+<input type="checkbox" title="Navigation menu" class="navbar-toggler" />
+
+<div class="nav-scrollable" style="background-color: #0277bd;" onclick="document.querySelector('.navbar-toggler').click()">
+    <nav class="nav flex-column">
+        <div class="nav-item px-3 mt-3">
+            <NavLink class="nav-link rounded-pill mb-2" href="" Match="NavLinkMatch.All" style="transition: all 0.3s;">
+                <span class="bi bi-house-door-fill me-2" aria-hidden="true"></span> Inicio
+            </NavLink>
+        </div>
+
+        <div class="nav-item px-3">
+            <NavLink class="nav-link rounded-pill mb-2" href="proyectos">
+                <span class="bi bi-kanban-fill me-2" aria-hidden="true"></span> Mis Proyectos
+            </NavLink>
+        </div>
+
+        @* Separador visual *@
+        <hr class="text-white-50 mx-3" />
+
+        <div class="nav-item px-3">
+            <NavLink class="nav-link rounded-pill mb-2 text-white-50" href="configuracion">
+                <span class="bi bi-gear-fill me-2" aria-hidden="true"></span> Configuración
+            </NavLink>
+        </div>
+    </nav>
+</div>
+
