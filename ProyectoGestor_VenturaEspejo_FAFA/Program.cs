@@ -19,6 +19,7 @@ builder.Services.AddDbContextFactory<ConexionBD>(options =>
 
 // Esto hace que 'UsuarioIniciado' sea como una variable global 
 // que dura mientras el usuario no cierre el navegador
+builder.Services.AddSingleton<NotificadorService>();
 builder.Services.AddScoped<UsuarioIniciado>();
 
 
