@@ -10,11 +10,11 @@
     <div class="card p-4 mx-auto" style="max-width: 400px;">
         <h3>Iniciar Sesión</h3>
         
-        <input @bind="email" class="form-control mb-2" placeholder="Correo electrónico" />
-        <input @bind="password" type="password" class="form-control mb-2" placeholder="Contraseña" />
+        <input @bind="email" class="form-control mb-2" @onkeyup="CheckEnter" placeholder="Correo electrónico" />
+        <input @bind="password" type="password" class="form-control mb-2" @onkeyup="CheckEnter" placeholder="Contraseña" />
         
         <button class="btn btn-primary w-100 mb-2" @onclick="ValidarUsuario">Entrar</button>
-        <button class="btn btn-primary w-100 mb-2" @onclick="NavRegistrar">Resgistrarse</button>
+        <button class="btn btn-primary w-100 mb-2" @onclick="NavRegistrar" >Resgistrarse</button>
 
         @if (mensajeError != "")
         {

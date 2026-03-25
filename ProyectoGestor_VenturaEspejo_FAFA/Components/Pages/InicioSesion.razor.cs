@@ -1,6 +1,7 @@
 ﻿using ProyectoGestor_VenturaEspejo_FAFA.Data;
 using ProyectoGestor_VenturaEspejo_FAFA.Models;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Components.Web;
 
 
 namespace ProyectoGestor_VenturaEspejo_FAFA.Components.Pages
@@ -54,6 +55,14 @@ namespace ProyectoGestor_VenturaEspejo_FAFA.Components.Pages
         private async void NavRegistrar()
         {
             Nav.NavigateTo("/Registro");
+        }
+
+        private async void CheckEnter(KeyboardEventArgs e)
+        {
+            if(e.Key == "Enter")
+            {
+                ValidarUsuario();
+            }
         }
 
     }

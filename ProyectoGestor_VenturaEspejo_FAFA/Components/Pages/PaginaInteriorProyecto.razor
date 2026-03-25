@@ -74,7 +74,8 @@ else
                            @bind="nuevoNombreColumna"
                            placeholder="Nombre de la columna..."
                            class="form-control"
-                           autofocus />                    <div class="actions">
+                           autofocus />                    
+                           <div class="actions">
                         <button class="btn-save" @onclick="AgregarColumna">Añadir</button>
                         <button class="btn-cancel" @onclick="() => crearColumna = false">✖</button>
                     </div>
@@ -86,6 +87,8 @@ else
 
 
 }
+
+
 @*Si el chat esta cerrado ponemos el emoticono para abrilo y si esta abierto ponemos el emoticono para cerrarlo*@
 <button class="btn-chat-float" @onclick="ActivarChat">
     @(chatAbierto ? "✖" : "💬")
@@ -97,7 +100,7 @@ else
         <div class="chat-header">
             Chat del Proyecto
         </div>
-        <div class="chat-messages">
+        <div id="contenedorChat" class="chat-messages">
             @foreach (Chat m in mensajes)
             {
                 @*Segun si el mensaje pertenece al usuario actual o no, ponemos un formato diferente para diferenciar de los mensajes que son del usuario de lo que no lo son*@
@@ -139,7 +142,7 @@ else
     private string nuevoMensaje = "";
 
     private bool crearColumna = false;      // Variable para controlar la visualización del formulario de nueva columna
-    private bool chatAbierto = false;
+    private bool chatAbierto = false;       // Variables para controlar la visualizacion del chat
 
     // Variables que activara un deplegable cuando se le inserte dicho id
     private int? columnaEnEdicion = null;
@@ -462,6 +465,9 @@ else
                 .ToListAsync();
         }
         StateHasChanged();
+
+        // Invocamos el script creado, le pasamos el nombre del script y el id del contenedor
+        await JS.InvokeVoidAsync("bajarScrollChat", "contenedorChat");
     }
 
     // Metodo que se ejecuta al darle al boton de enviar o al enter
@@ -683,6 +689,7 @@ else
     overflow-y: auto;
     padding: 10px;
     background: #f4f5f7;
+    scroll-behavior: smooth; /*Hace que se deslice con suavidad*/
 }
 
 .msg { margin-bottom: 10px; padding: 5px 10px; border-radius: 8px; max-width: 80%; }
@@ -693,3 +700,14 @@ else
 .chat-input input { flex: 1; border: 1px solid #ccc; border-radius: 4px; padding: 5px; }
 
 </style>
+
+<script>
+    window.bajarScrollChat = (id) => {
+        const elemento = document.getElementById(id);
+        if (elemento) {
+            // el scrollHeight es como es largo de la lista de mensajes y el scrolltop es como el mensaje donde se situa el scroll, 
+            // por lo que si lo igualo a largo total de mi lista mensajes no posiconara el scrollTop en el ultimo mensaje
+            elemento.scrollTop = elemento.scrollHeight;
+        }
+    };
+</script>
